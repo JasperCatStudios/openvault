@@ -1,3 +1,5 @@
+Fun attempt but I dont like how it works after few RP with it. I am ziping it for now. Use https://github.com/vadash/Extension-Summaryception
+
 # OpenVault: Long-Term Memory for SillyTavern
 
 Long roleplays fall apart because context windows fill up. Characters forget plot points. Manual lorebooks become a chore. And vector databases make characters weirdly omniscient-they somehow know secrets from conversations they were never part of
