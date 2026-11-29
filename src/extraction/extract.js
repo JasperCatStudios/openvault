@@ -875,7 +875,7 @@ async function enrichAndDedupEvents(
             created_at: Date.now(),
             batch_id: batchId,
             characters_involved: event.characters_involved || [],
-            witnesses: (event.witnesses?.length > 0 ? event.witnesses : event.characters_involved) || [],
+            witnesses: event.witnesses || [],
             location: sceneContext.location ?? event.location ?? null,
             temporal_anchor: sceneContext.time ?? event.temporal_anchor ?? null,
             is_secret: event.is_secret || false,

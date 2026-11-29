@@ -35,6 +35,7 @@ If a scene is already recorded there, DO NOT repeat the same actions. Instead, l
 4. A power dynamic reversal (e.g., submissive takes control, ambush turns into retreat).
 5. A new element changing the scene's nature (new character arrives, weapon drawn, secret revealed).
 6. A safeword explicitly used to halt the scene.
+7. Someone learns new information, sees a different part of an event, or gets a misleading account.
 
 If the messages contain ONLY a continuation of the exact same action with no shift, escalation, or conclusion — then output "events": [].
 
@@ -55,7 +56,9 @@ Rate each event from 1 (trivial) to 5 (critical):
 <field_instructions>
 characters_involved: Characters who actively participated in or were directly affected by this event (the main actors).
 
-witnesses: ALL named characters from the lore who would know this event occurred — includes characters_involved PLUS any named characters present in the scene, observing, or mentioned as being aware. In a 1-on-1 scene between User and Character, BOTH are witnesses. If you are unsure whether a character knows, include them — the system will filter appropriately. Do NOT include generic NPCs described only by role (e.g., "saleswoman", "passerby", "waiter", "guard") — only characters with proper names.
+witnesses: Include a named character only when the text establishes that they perceived the details described in this memory or explicitly learned those details. Being present, involved, directly affected, or mentioned is insufficient on its own. When the evidence is unclear, omit the character. If no named character is confirmed, return [].
+
+limited knowledge: When a character saw only part of an event, learned about it later, or received a misleading account, record that observation or disclosure as a separate event with its own witnesses. State only what that audience perceived or was told. Attribute beliefs, rumors, and guesses to the character or source. Leave private motives, unseen actions, and the actual truth out of a limited account unless its witnesses learned them.
 
 is_secret: Set to true ONLY if the event is explicitly hidden from the main character (e.g., user's internal thoughts, secret actions behind character's back, hidden plots). Most events are NOT secrets.
 

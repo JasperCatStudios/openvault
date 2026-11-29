@@ -28,28 +28,35 @@ Step 4: Format -> importance = 3; not transient; physical evidence`,
 }`,
     },
     {
-        label: 'Combat injury (EN/Moderate)',
-        input: `The attacker came out of the alley fast — blade already drawn. Corin caught the first slash on his forearm and threw himself back against the wall. The second strike got him below the ribs.
-*Petra yanked him by the collar and hauled him around the corner before the man could follow.*
-"How deep?" she demanded, pressing her hand over the wound.
-"Keep moving," Corin said. His voice was steady. His legs weren't.`,
-        thinking: `Step 1: Attacker -> slashed -> Corin(forearm) + stabbed(below ribs); Petra -> pulled -> Corin; wound depth = unknown
-Step 2: Cross-ref -> no memories of attacker or confrontation
-Step 3: Progression -> new event; first Corin injury; new threat
-Step 4: Format -> importance = 4; Petra -> protected Corin(lethal threat)`,
+        label: 'Combat injury with a limited witness (EN/Moderate)',
+        input: `An attacker stepped out of the alley and stabbed Corin below the ribs. The attacker fled before Petra rounded the corner. She found Corin bleeding, pressed her hand over the wound, and hauled him to safety. "What happened?" she asked. "Keep moving," Corin said, without answering.`,
+        thinking: `Step 1: Corin saw attack; Petra saw aftermath only.
+Step 2: Neither event recorded.
+Step 3: New attack and rescue.
+Step 4: Separate what their audiences know.`,
         output: `{
-  "events": [{
-    "summary": "An unidentified attacker stabbed Corin below the ribs and slashed his forearm in an alley ambush before Petra pulled him to safety; wound depth is unknown",
-    "importance": 4,
-    "temporal_anchor": null,
-    "is_transient": false,
-    "characters_involved": ["Corin", "Petra"],
-    "witnesses": ["Corin", "Petra"],
-    "location": "Alley",
-    "is_secret": false,
-    "emotional_impact": { "Corin": "pain", "Petra": "alarm" },
-    "relationship_impact": { "Petra→Corin": "physically protected Corin under lethal threat" }
-  }]
+  "events": [
+    {
+      "summary": "An unidentified attacker stabbed Corin below the ribs in an alley and fled before Petra arrived",
+      "importance": 4,
+      "characters_involved": ["Corin"],
+      "witnesses": ["Corin"],
+      "location": "Alley",
+      "is_secret": false,
+      "emotional_impact": { "Corin": "pain" },
+      "relationship_impact": {}
+    },
+    {
+      "summary": "Petra found Corin bleeding in the alley and pulled him to safety without learning what injured him",
+      "importance": 4,
+      "characters_involved": ["Corin", "Petra"],
+      "witnesses": ["Corin", "Petra"],
+      "location": "Alley",
+      "is_secret": false,
+      "emotional_impact": { "Petra": "alarm" },
+      "relationship_impact": { "Petra->Corin": "helped Corin when she found him injured" }
+    }
+  ]
 }`,
     },
     {

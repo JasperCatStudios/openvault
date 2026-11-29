@@ -132,6 +132,35 @@ describe('extractMemories pipeline', () => {
         vi.clearAllMocks();
     });
 
+    it('keeps an empty witness list even when a character was affected', async () => {
+        const response = JSON.parse(EXTRACTION_RESPONSES.events);
+        response.events[0].summary =
+            'An unknown person secretly planted a letter in King Aldric\u0027s room while he was away';
+        response.events[0].witnesses = [];
+        response.events[0].is_secret = true;
+        const sendRequest = vi
+            .fn()
+            .mockResolvedValueOnce({ content: JSON.stringify(response) })
+            .mockResolvedValueOnce({ content: EXTRACTION_RESPONSES.graph });
+        setupTestContext({
+            context: mockContext,
+            settings: getExtractionSettings(),
+            deps: {
+                connectionManager: getMockConnectionManager(sendRequest),
+                fetch: vi.fn(async () => ({ ok: true, json: async () => ({ embedding: [0.1, 0.2] }) })),
+                saveChatConditional: vi.fn(async () => true),
+            },
+        });
+
+        const result = await extractMemories([0, 1], 'test-chat', { isBackfill: true });
+        expect(result.status).toBe('success');
+        expect(mockData.memories[0]).toMatchObject({
+            characters_involved: ['King Aldric'],
+            witnesses: [],
+        });
+        expect(mockData.character_states['King Aldric']?.known_events || []).toEqual([]);
+    });
+
     it('happy path: events + graph + reflection state populated', async () => {
         const result = await extractMemories([0, 1]);
 
