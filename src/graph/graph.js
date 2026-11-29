@@ -35,6 +35,7 @@ import { getAllStopwords } from '../utils/stopwords.js';
 import { jaccardSimilarity } from '../utils/text.js';
 import { countTokens } from '../utils/tokens.js';
 import { levenshteinDistance, transliterateCyrToLat } from '../utils/transliterate.js';
+import { resolveWorldKitCharacter, worldKitCharacters } from '../worldkit-identities.js';
 
 /**
  * Compute dynamic Levenshtein distance threshold for cross-script matching.
@@ -50,14 +51,24 @@ function getCrossScriptMaxDistance(lenA, lenB) {
 
 const MAX_REDIRECT_DEPTH = 10;
 
+function findEntityAliasKey(graphData, key) {
+    const matches = Object.entries(graphData.nodes || {}).filter(([, node]) =>
+        node.aliases?.some((alias) => normalizeKey(alias) === key)
+    );
+    return matches.length === 1 ? matches[0][0] : null;
+}
+
 /**
  * Resolve a raw entity name to its final graph key, accounting for merge redirects.
  * Follows redirect chains with circular reference and depth guards.
  * @param {Object} graphData - The graph object
  * @param {string} rawName - The raw entity name
+ * @param {boolean} [useWorldKit] - Check external person identities before redirects
  * @returns {string} The resolved key (may differ due to semantic merge)
  */
-export function resolveKey(graphData, rawName) {
+export function resolveKey(graphData, rawName, useWorldKit = true) {
+    const identity = useWorldKit ? resolveWorldKitCharacter(rawName) : null;
+    if (identity) return normalizeKey(identity.name);
     const key = normalizeKey(rawName);
     const visited = new Set();
     let current = key;
@@ -69,7 +80,8 @@ export function resolveKey(graphData, rawName) {
         if (visited.size > MAX_REDIRECT_DEPTH) break; // Depth guard
     }
 
-    return current;
+    if (graphData.nodes?.[current]) return current;
+    return findEntityAliasKey(graphData, key) ?? current;
 }
 
 /**
@@ -97,10 +109,13 @@ export function normalizeKey(name) {
  */
 export function expandMainCharacterKeys(baseKeys, graphNodes) {
     const expanded = [...baseKeys];
+    const roster = worldKitCharacters();
     for (const baseKey of baseKeys) {
         const node = graphNodes[baseKey];
         if (node?.aliases) {
             for (const alias of node.aliases) {
+                const identity = resolveWorldKitCharacter(alias, roster);
+                if (identity && normalizeKey(identity.name) !== baseKey) continue;
                 const aliasKey = normalizeKey(alias);
                 if (!expanded.includes(aliasKey)) {
                     expanded.push(aliasKey);
@@ -401,7 +416,11 @@ export async function hasSufficientTokenOverlap(
  * @returns {Promise<boolean>}
  */
 export async function shouldMergeEntities(cosine, threshold, tokensA, keyA, keyB, type = ENTITY_TYPES.OBJECT) {
-    // PERSON entities: names are unique identifiers, high similarity is sufficient
+    // The name prefix alone cannot establish identity (for example, Veta and Veta Quinn).
+    if (type === ENTITY_TYPES.PERSON && keyA !== keyB) {
+        const [shorter, longer] = keyA.length < keyB.length ? [keyA, keyB] : [keyB, keyA];
+        if (longer.startsWith(shorter + ' ') && /^[\p{L}\p{N}]/u.test(longer.slice(shorter.length + 1))) return false;
+    }
     if (type === ENTITY_TYPES.PERSON && cosine >= threshold) return true;
 
     // PLACE entities: extremely high cosine similarity (>0.94) bypasses token overlap
@@ -427,12 +446,21 @@ export async function shouldMergeEntities(cosine, threshold, tokensA, keyA, keyB
  * @returns {Promise<{key: string}>} The key of the node
  */
 export async function mergeOrInsertEntity(graphData, name, type, description, cap, _settings) {
+    const roster = type === ENTITY_TYPES.PERSON ? worldKitCharacters() : [];
+    const identity = resolveWorldKitCharacter(name, roster);
+    if (identity) name = identity.name;
     const key = normalizeKey(name);
+    const protectedMatch = (/** @type {GraphNode} */ node) => identity || resolveWorldKitCharacter(node.name, roster);
 
     // Redirect fast-path: resolve merged entity keys before checking nodes
-    const resolvedKey = resolveKey(graphData, name);
-    if (resolvedKey !== key && graphData.nodes[resolvedKey]) {
-        upsertEntity(graphData, graphData.nodes[resolvedKey].name, type, description, cap);
+    const resolvedKey = resolveKey(graphData, name, type === ENTITY_TYPES.PERSON);
+    const resolved = graphData.nodes[resolvedKey];
+    if (
+        resolvedKey !== key &&
+        resolved?.type === type &&
+        (!protectedMatch(resolved) || (!identity && findEntityAliasKey(graphData, key) === resolvedKey))
+    ) {
+        upsertEntity(graphData, resolved.name, type, description, cap);
         return { key: resolvedKey };
     }
 
@@ -450,7 +478,7 @@ export async function mergeOrInsertEntity(graphData, name, type, description, ca
         const keyIsCyrillic = CYRILLIC_RE.test(key);
 
         for (const [existingKey, node] of Object.entries(graphData.nodes)) {
-            if (node.type !== type) continue;
+            if (node.type !== type || protectedMatch(node)) continue;
 
             const existingIsCyrillic = CYRILLIC_RE.test(existingKey);
             if (keyIsCyrillic === existingIsCyrillic) continue; // same script, skip
@@ -500,7 +528,7 @@ export async function mergeOrInsertEntity(graphData, name, type, description, ca
     // Pre-decode embeddings of same-type nodes to avoid repeated Base64 decoding in loop
     const existingEmbeddings = new Map();
     for (const [existingKey, node] of Object.entries(graphData.nodes)) {
-        if (node.type === type && hasEmbedding(node)) {
+        if (node.type === type && !protectedMatch(node) && hasEmbedding(node)) {
             existingEmbeddings.set(existingKey, getEmbedding(node));
         }
     }

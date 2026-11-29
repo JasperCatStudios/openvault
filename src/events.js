@@ -283,14 +283,14 @@ export async function onChatChanged() {
             }
         }
 
-        // If world context is disabled, wipe global world state and reset accumulators
+        // When world context is disabled, clear synthesized state and reset accumulators.
         if (settings.injection.world?.position === -2) {
             if (
-                data.global_world_state ||
+                (data.global_world_state && !data.global_world_state.manual) ||
                 data.graph?._edgesNeedingConsolidation?.length > 0 ||
                 data.graph_message_count > 0
             ) {
-                delete data.global_world_state;
+                if (!data.global_world_state?.manual) delete data.global_world_state;
                 if (data.graph) {
                     data.graph._edgesNeedingConsolidation = [];
                 }

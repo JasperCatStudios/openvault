@@ -16,6 +16,9 @@ export const extensionFolderPath = pathFromST
 
 // Metadata keys for chat storage
 export const METADATA_KEY = 'openvault';
+export const WORLDKIT_SETTINGS_KEY = 'sillynpc';
+export const WORLDKIT_CHARACTER_ID_PREFIX = 'worldkit:';
+export const WORLDKIT_PROMPT_ROSTER_LIMIT = 20;
 export const MEMORIES_KEY = 'memories';
 export const CHARACTERS_KEY = 'character_states';
 export const PROCESSED_MESSAGES_KEY = 'processed_message_ids';

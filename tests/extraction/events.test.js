@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDeps } from '../../src/deps.js';
 import { isWorkerRunning, setWorkerRunning } from '../../src/state.js';
+import { CURRENT_SCHEMA_VERSION } from '../../src/store/migrations/index.js';
 
 describe('autoHideOldMessages (token-based)', () => {
     let mockChat;
@@ -473,8 +474,8 @@ describe('onChatChanged migration', () => {
         const { onChatChanged } = await import('../../src/events.js');
         await onChatChanged();
 
-        // Should have migrated through v2, v3, v4, v5, v6, v7, and v8
-        expect(mockContext.chatMetadata[METADATA_KEY].schema_version).toBe(8);
+        // Existing chats should reach the current schema.
+        expect(mockContext.chatMetadata[METADATA_KEY].schema_version).toBe(CURRENT_SCHEMA_VERSION);
         expect(mockContext.chatMetadata[METADATA_KEY][PROCESSED_MESSAGES_KEY]).toContain('1000000');
         expect(mockToast).toHaveBeenCalledWith('info', expect.stringContaining('optimized'), 'Data Migration', {});
     });

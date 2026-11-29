@@ -733,8 +733,8 @@ describe('_mergeRedirects serialization', () => {
         };
         getDocumentEmbedding.mockResolvedValue([0.99, 0.05]);
 
-        // Use "Alice Smith" so token-overlap guard ("alice" token shared) allows merge
-        await mergeOrInsertEntity(graphData, 'Alice Smith', 'PERSON', 'Also Alice', 3, {
+        // Use an explicit alias here so this test exercises redirect bookkeeping.
+        await mergeOrInsertEntity(graphData, 'Alice (aka Ally)', 'PERSON', 'Also Alice', 3, {
             entityMergeSimilarityThreshold: 0.8,
         });
 

@@ -214,8 +214,8 @@ async function handleSettingChangeSideEffects(path, value) {
     }
 
     if (path === 'injection.world.position') {
-        // Delete global world state
-        if (data.global_world_state) {
+        // Keep manually corrected world state available when injection is turned off.
+        if (data.global_world_state && !data.global_world_state.manual) {
             delete data.global_world_state;
             madeChanges = true;
         }

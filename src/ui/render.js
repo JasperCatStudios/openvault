@@ -9,10 +9,15 @@ import { CHARACTERS_KEY, MEMORIES_KEY, MEMORIES_PER_PAGE } from '../constants.js
 import { getDeps } from '../deps.js';
 import { getDocumentEmbedding, isEmbeddingsEnabled } from '../embeddings.js';
 import {
+    createMemory,
     deleteEntity as deleteEntityStoreAction,
     deleteMemory as deleteMemoryAction,
+    editCharacterState,
+    editWorldState,
+    getCurrentChatId,
     getOpenVaultData,
     mergeEntities,
+    saveOpenVaultData,
     updateEntity,
     updateMemory as updateMemoryAction,
 } from '../store/chat-data.js';
@@ -36,12 +41,15 @@ import {
     renderMemoryEdit,
     renderMemoryItem,
     renderReflectionProgress,
+    renderStateEdit,
     renderWorldStateCard,
 } from './templates.js';
 
 // DOM Selectors
 const SELECTORS = {
     CHARACTER_STATES: '#openvault_character_states',
+    WORLD_STATE: '#openvault_world_state_list',
+    CREATE_MEMORY: '#openvault_create_memory',
     MEMORY_LIST: '#openvault_memory_list',
     PAGE_INFO: '#openvault_page_info',
     PREV_BTN: '#openvault_prev_page',
@@ -85,11 +93,16 @@ function filterBySearch(memories, query) {
     if (!query) return memories;
     return memories.filter((m) => {
         const summary = (m.summary || '').toLowerCase();
-        const characters = (m.characters_involved || []).join(' ').toLowerCase();
+        const characters = [...(m.characters_involved || []), ...(m.witnesses || [])].join(' ').toLowerCase();
+        const tags = (m.tags || []).join(' ').toLowerCase();
         const location = (m.location || '').toLowerCase();
         const anchor = (m.temporal_anchor || '').toLowerCase();
         return (
-            summary.includes(query) || characters.includes(query) || location.includes(query) || anchor.includes(query)
+            summary.includes(query) ||
+            characters.includes(query) ||
+            location.includes(query) ||
+            anchor.includes(query) ||
+            tags.includes(query)
         );
     });
 }
@@ -105,14 +118,23 @@ async function deleteMemory(id) {
 }
 
 function enterEditMode(id) {
+    if ($(SELECTORS.MEMORY_LIST).find('.openvault-edit-form').length) return;
     const memory = getMemoryById(id);
     if (!memory) return;
 
     const $card = $(SELECTORS.MEMORY_LIST).find(`[data-id="${id}"]`);
-    $card.replaceWith(renderMemoryEdit(memory));
+    const $editor = $(renderMemoryEdit(memory));
+    $editor.data('chatId', getCurrentChatId());
+    $card.replaceWith($editor);
+    $editor.find(SELECTORS.EDIT_TEXTAREA).trigger('focus');
 }
 
 function exitEditMode(id) {
+    if (!id) {
+        $(SELECTORS.MEMORY_LIST).find('.openvault-edit-form').closest(SELECTORS.MEMORY_CARD).remove();
+        renderMemoryList();
+        return;
+    }
     const memory = getMemoryById(id);
     if (!memory) return;
 
@@ -120,41 +142,100 @@ function exitEditMode(id) {
     $card.replaceWith(renderMemoryItem(memory));
 }
 
+function openNewMemory() {
+    const $list = $(SELECTORS.MEMORY_LIST);
+    if ($list.find('.openvault-edit-form').length || !getCurrentChatId()) return;
+    const $editor = $(renderMemoryEdit({}));
+    $editor.data('chatId', getCurrentChatId());
+    $list.find('.openvault-placeholder').remove();
+    $list.prepend($editor);
+    $editor.find(SELECTORS.EDIT_TEXTAREA).trigger('focus');
+}
+
+function readMemoryFields($card) {
+    const text = (field) => String($card.find(`[data-field="${field}"]`).val() ?? '').trim();
+    const checked = (field) => $card.find(`[data-field="${field}"]`).is(':checked');
+    const list = (field) => [
+        ...new Set(
+            text(field)
+                .split(',')
+                .map((value) => value.trim())
+                .filter(Boolean)
+        ),
+    ];
+    const impacts = (field) =>
+        Object.fromEntries(
+            text(field)
+                .split('\n')
+                .filter(Boolean)
+                .map((line) => {
+                    const colon = line.indexOf(':');
+                    if (colon < 1 || !line.slice(colon + 1).trim()) throw new Error('Use one Name: impact per line.');
+                    return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+                })
+        );
+
+    const summary = text('summary');
+    if (!summary) throw new Error('Summary cannot be empty');
+    const level = text('level') ? Number(text('level')) : null;
+    if (level !== null && (!Number.isInteger(level) || level < 0))
+        throw new Error('Reflection level must be a whole number or blank.');
+
+    return {
+        summary,
+        importance: Number(text('importance')),
+        location: text('location') || null,
+        temporal_anchor: text('temporal_anchor') || null,
+        characters_involved: list('characters_involved'),
+        witnesses: list('witnesses'),
+        type: text('type'),
+        level,
+        tags: list('tags'),
+        emotional_impact: impacts('emotional_impact'),
+        relationship_impact: impacts('relationship_impact'),
+        is_secret: checked('is_secret'),
+        archived: checked('archived'),
+        is_transient: checked('is_transient'),
+    };
+}
+
 async function saveEdit(id, btnElement) {
-    const $card = $(SELECTORS.MEMORY_LIST).find(`[data-id="${id}"]`);
     const $btn = $(btnElement);
+    const $card = $btn.closest(SELECTORS.MEMORY_CARD);
+    const chatId = $card.data('chatId');
 
-    const summary = $card.find('[data-field="summary"]').val().trim();
-    const importance = parseInt($card.find('[data-field="importance"]').val(), 10);
-    const temporal_anchor = $card.find('[data-field="temporal_anchor"]').val().trim() || null;
-    const is_transient = $card.find('[data-field="is_transient"]').is(':checked');
-
-    if (!summary) {
-        showToast('warning', 'Summary cannot be empty');
-        return;
-    }
-
-    $btn.prop('disabled', true);
-
-    const updated = await updateMemoryAction(id, { summary, importance, temporal_anchor, is_transient });
-    if (updated.success) {
-        const memory = getMemoryById(id);
+    try {
+        const fields = readMemoryFields($card);
+        $btn.prop('disabled', true);
+        const result = id ? await updateMemoryAction(id, fields, chatId) : await createMemory(fields, chatId);
+        if (!result.success) {
+            showToast('warning', 'Could not save this memory in the current chat');
+            return;
+        }
+        if (getCurrentChatId() !== chatId) return;
+        const memoryId = id || result.id;
+        const memory = getMemoryById(memoryId);
         if (memory && !hasEmbedding(memory) && isEmbeddingsEnabled()) {
-            const embedding = await getDocumentEmbedding(summary);
-            if (embedding) {
-                setEmbedding(memory, embedding);
-                await getDeps().saveChatConditional();
-            }
+            getDocumentEmbedding(fields.summary)
+                .then(async (embedding) => {
+                    if (!embedding || getCurrentChatId() !== chatId) return;
+                    const current = getMemoryById(memoryId);
+                    if (current?.summary !== fields.summary || hasEmbedding(current)) return;
+                    setEmbedding(current, embedding);
+                    if (await saveOpenVaultData(chatId)) renderMemoryList();
+                })
+                .catch(() => {});
         }
 
-        const updatedMemory = getMemoryById(id);
-        if (updatedMemory) {
-            $card.replaceWith(renderMemoryItem(updatedMemory));
-        }
-        showToast('success', 'Memory updated');
+        $card.remove();
+        renderMemoryList();
+        showToast('success', id ? 'Memory updated' : 'Memory created');
         refreshStats().catch(() => {});
+    } catch (error) {
+        showToast('warning', error.message);
+    } finally {
+        $btn.prop('disabled', false);
     }
-    $btn.prop('disabled', false);
 }
 
 function populateCharacterFilter() {
@@ -233,9 +314,11 @@ export function renderMemoryList() {
     const $prevBtn = $(SELECTORS.PREV_BTN);
     const $nextBtn = $(SELECTORS.NEXT_BTN);
 
-    if ($container.find('.openvault-edit-form').length > 0) {
+    if (
+        $container.find('.openvault-edit-form').closest(SELECTORS.MEMORY_CARD).data('chatId') === getCurrentChatId() &&
+        $container.find('.openvault-edit-form').length
+    )
         return;
-    }
 
     const data = getOpenVaultData();
 
@@ -305,6 +388,7 @@ export function populateFilter() {
 
 export function renderCharacterStates() {
     const $container = $(SELECTORS.CHARACTER_STATES);
+    if (hasOpenStateEditor($container)) return;
     const data = getOpenVaultData();
 
     if (!data) {
@@ -352,7 +436,8 @@ function renderReflectionProgressSection() {
 let entitySearchTimeout = null;
 
 function renderWorldStateList() {
-    const $container = $('#openvault_world_state_list');
+    const $container = $(SELECTORS.WORLD_STATE);
+    if (hasOpenStateEditor($container)) return;
     const data = getOpenVaultData();
 
     const worldState = data?.global_world_state || null;
@@ -364,6 +449,63 @@ function renderWorldStateList() {
 
     const html = renderWorldStateCard(worldState);
     $container.html(html);
+}
+
+function hasOpenStateEditor($container) {
+    const $form = $container.find('.openvault-edit-form');
+    return $form.length && $form.data('chatId') === getCurrentChatId();
+}
+
+function bindStateEditors() {
+    for (const [selector, world, redraw] of [
+        [SELECTORS.WORLD_STATE, true, renderWorldStateList],
+        [SELECTORS.CHARACTER_STATES, false, renderCharacterStates],
+    ]) {
+        const $container = $(selector);
+        $container.off('click.openvaultStates');
+        $container.on('click.openvaultStates', '.openvault-edit-state', (event) => {
+            if (hasOpenStateEditor($container)) return;
+            const $button = $(event.currentTarget);
+            const id = $button.attr('data-id');
+            const chatId = getCurrentChatId();
+            const data = getOpenVaultData();
+            const state = world ? data?.global_world_state : data?.[CHARACTERS_KEY]?.[id];
+            if (!state || !chatId) return;
+            const $form = $(renderStateEdit(id, state, world)).data('chatId', chatId);
+            $button.closest(world ? '.openvault-world-state-card' : '.openvault-character-item').replaceWith($form);
+            $form.find('textarea, input').first().trigger('focus');
+        });
+        $container.on('click.openvaultStates', SELECTORS.CANCEL_EDIT_BTN, (event) => {
+            $(event.currentTarget).closest('.openvault-edit-form').remove();
+            redraw();
+        });
+        $container.on('click.openvaultStates', SELECTORS.SAVE_EDIT_BTN, async (event) => {
+            const $button = $(event.currentTarget);
+            const id = $button.attr('data-id');
+            const $form = $button.closest('.openvault-edit-form');
+            const chatId = $form.data('chatId');
+            const text = (field) => String($form.find(`[data-field="${field}"]`).val() ?? '').trim();
+            const manual = !$form.find('[data-field="automatic"]').is(':checked');
+            $button.prop('disabled', true);
+            const saved = world
+                ? await editWorldState(chatId, text('summary'), manual)
+                : await editCharacterState(
+                      chatId,
+                      id,
+                      text('emotion'),
+                      text('intensity') ? Number(text('intensity')) : NaN,
+                      manual
+                  );
+            $button.prop('disabled', false);
+            if (!saved) {
+                showToast('warning', 'Check the correction and make sure the same chat is open');
+                return;
+            }
+            $form.remove();
+            redraw();
+            showToast('success', 'State updated');
+        });
+    }
 }
 
 function renderEntityList() {
@@ -772,6 +914,8 @@ async function confirmEntityMerge(sourceKey) {
 
 export function initBrowser() {
     bindMemoryListEvents();
+    bindStateEditors();
+    $(SELECTORS.CREATE_MEMORY).off('click').on('click', openNewMemory);
     initEntityEventBindings();
     initPositionBadges();
     renderMemoryList();

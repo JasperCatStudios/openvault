@@ -20,7 +20,6 @@
  */
 
 import {
-    CHARACTERS_KEY,
     COMBINED_BOOST_WEIGHT,
     extensionName,
     IMPORTANCE_5_FLOOR,
@@ -32,7 +31,7 @@ import { getQueryEmbedding, isEmbeddingsEnabled } from '../embeddings.js';
 import { computeDynamicDepth, findCurrentSceneState } from '../extraction/scene-state.js';
 import { getFingerprint } from '../extraction/scheduler.js';
 import { cachedContent } from '../injection/macros.js';
-import { filterMemoriesByPOV, getActiveCharacters, getPOVContext } from '../pov.js';
+import { filterMemoriesByPOV, getActiveCharacters, getPOVCharacterState, getPOVContext } from '../pov.js';
 import { getSettings } from '../settings.js';
 import { getOpenVaultData } from '../store/chat-data.js';
 import { logDebug, logError } from '../utils/logging.js';
@@ -280,7 +279,7 @@ export async function selectFormatAndInject(memoriesToUse, data, ctx) {
     }
 
     // Get emotional context
-    const primaryCharState = data[CHARACTERS_KEY]?.[primaryCharacter];
+    const primaryCharState = getPOVCharacterState(primaryCharacter, data);
     const emotionalInfo = {
         emotion: primaryCharState?.current_emotion || 'neutral',
         fromMessages: primaryCharState?.emotion_from_messages || null,

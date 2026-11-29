@@ -4,11 +4,12 @@
  * Handles point-of-view determination and character detection for memory filtering.
  */
 
-import { CHARACTERS_KEY, MEMORIES_KEY } from './constants.js';
+import { CHARACTERS_KEY, ENTITY_TYPES, MEMORIES_KEY } from './constants.js';
 import { getDeps } from './deps.js';
 import { resolveKey } from './graph/graph.js';
 import { getOpenVaultData } from './store/chat-data.js';
 import { logDebug } from './utils/logging.js';
+import { mentionedCharacterNames, resolveWorldKitCharacter, worldKitCharacters } from './worldkit-identities.js';
 
 /**
  * Build an expanded set of lowercased names for POV matching.
@@ -20,12 +21,23 @@ import { logDebug } from './utils/logging.js';
  */
 function _expandPOVNames(povCharacters, graphData) {
     const nodes = graphData?.nodes || {};
+    const roster = worldKitCharacters();
     const names = new Set(povCharacters.map((c) => c.toLowerCase()));
     for (const charName of povCharacters) {
+        const identity = resolveWorldKitCharacter(charName, roster);
+        if (identity) {
+            names.add(identity.name.toLowerCase());
+            for (const alias of identity.aliases) {
+                if (resolveWorldKitCharacter(alias, roster)?.id === identity.id) names.add(alias.toLowerCase());
+            }
+        }
         const resolvedKey = resolveKey(graphData || {}, charName);
         const node = nodes[resolvedKey];
+        if (node?.name) names.add(node.name.toLowerCase());
         if (node?.aliases) {
             for (const alias of node.aliases) {
+                const aliasIdentity = resolveWorldKitCharacter(alias, roster);
+                if (aliasIdentity && aliasIdentity.id !== identity?.id) continue;
                 names.add(alias.toLowerCase());
             }
         }
@@ -46,9 +58,10 @@ export function filterMemoriesByPOV(memories, povCharacters, data) {
     if (!povCharacters || povCharacters.length === 0) return memories;
 
     // Collect known events from all POV characters
+    const povNamesLower = _expandPOVNames(povCharacters, data.graph);
     const knownEventIds = new Set();
-    for (const charName of povCharacters) {
-        const charState = data[CHARACTERS_KEY]?.[charName];
+    for (const [name, charState] of Object.entries(data[CHARACTERS_KEY] || {})) {
+        if (!povNamesLower.has(name.toLowerCase())) continue;
         if (charState?.known_events) {
             for (const eventId of charState.known_events) {
                 knownEventIds.add(eventId);
@@ -57,7 +70,6 @@ export function filterMemoriesByPOV(memories, povCharacters, data) {
     }
 
     // Filter memories by POV - memories that ANY of the POV characters know
-    const povNamesLower = _expandPOVNames(povCharacters, data.graph);
     return memories.filter((m) => {
         // Any POV character (or alias) was a witness (case-insensitive)
         if (m.witnesses?.some((w) => povNamesLower.has(w.toLowerCase()))) return true;
@@ -67,6 +79,28 @@ export function filterMemoriesByPOV(memories, povCharacters, data) {
         if (knownEventIds.has(m.id)) return true;
         return false;
     });
+}
+
+/**
+ * Read the current state across aliases, preferring a manual correction.
+ * @param {string} name - The active character label
+ * @param {Object} data - OpenVault chat data
+ * @returns {Object|null} The matching character state
+ */
+export function getPOVCharacterState(name, data) {
+    if (!name) return null;
+    const aliases = _expandPOVNames([name], data.graph);
+    const states = Object.entries(data[CHARACTERS_KEY] || {})
+        .filter(([key]) => aliases.has(key.toLowerCase()))
+        .map(([, state]) => state)
+        .filter(Boolean);
+    return states.reduce((best, state) => {
+        if (!best || (state.manual && !best.manual)) return state;
+        if (Boolean(best.manual) === Boolean(state.manual) && (state.last_updated || 0) > (best.last_updated || 0)) {
+            return state;
+        }
+        return best;
+    }, null);
 }
 
 /**
@@ -136,6 +170,26 @@ export function detectPresentCharactersFromMessages(messageCount = 2) {
     if (context.name1) knownCharacters.add(context.name1.toLowerCase());
     if (context.name2) knownCharacters.add(context.name2.toLowerCase());
 
+    const roster = worldKitCharacters();
+    for (const character of roster) {
+        knownCharacters.add(character.name.toLowerCase());
+        for (const alias of character.aliases) {
+            if (resolveWorldKitCharacter(alias, roster)?.id === character.id) knownCharacters.add(alias.toLowerCase());
+        }
+    }
+
+    for (const node of Object.values(data.graph?.nodes || {})) {
+        if (node.type !== ENTITY_TYPES.PERSON) continue;
+        knownCharacters.add(node.name.toLowerCase());
+        for (const alias of node.aliases || []) knownCharacters.add(alias.toLowerCase());
+    }
+    const canonicalName = (label) => {
+        const identity = resolveWorldKitCharacter(label, roster);
+        if (identity) return identity.name;
+        const node = data.graph?.nodes?.[resolveKey(data.graph || {}, label, false)];
+        return node?.type === ENTITY_TYPES.PERSON ? node.name : label;
+    };
+
     // Scan recent messages
     const recentMessages = chat.filter((m) => !m.is_system).slice(-messageCount);
 
@@ -147,18 +201,11 @@ export function detectPresentCharactersFromMessages(messageCount = 2) {
 
         // Add message sender
         if (name) {
-            presentCharacters.add(name);
+            presentCharacters.add(canonicalName(name).toLowerCase());
         }
 
-        // Scan message content for character names (use Unicode-aware word boundaries to avoid false positives)
-        for (const charName of knownCharacters) {
-            const escapedName = charName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            // Use Unicode-aware word boundaries: match if preceded/followed by
-            // non-letter, non-digit, non-underscore, or string start/end
-            const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escapedName}(?![\\p{L}\\p{N}])`, 'iu');
-            if (regex.test(text)) {
-                presentCharacters.add(charName);
-            }
+        for (const label of mentionedCharacterNames(text, knownCharacters)) {
+            presentCharacters.add(canonicalName(label).toLowerCase());
         }
     }
 
@@ -176,7 +223,7 @@ export function detectPresentCharactersFromMessages(messageCount = 2) {
         if (!result.some((r) => r.toLowerCase() === lowerName)) {
             if (context.name1?.toLowerCase() === lowerName) result.push(context.name1);
             else if (context.name2?.toLowerCase() === lowerName) result.push(context.name2);
-            else result.push(lowerName); // Keep lowercase if no match found
+            else result.push(canonicalName(lowerName));
         }
     }
 

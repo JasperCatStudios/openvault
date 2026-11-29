@@ -119,11 +119,11 @@ export function extractCharactersSet(memories) {
  */
 export function buildCharacterStateData(name, charData) {
     const emotion = charData.current_emotion || 'neutral';
-    const intensity = charData.emotion_intensity || 5;
+    const intensity = charData.emotion_intensity ?? 5;
     const knownCount = charData.known_events?.length || 0;
 
     let emotionSource = '';
-    if (charData.emotion_from_messages) {
+    if (!charData.manual && charData.emotion_from_messages) {
         const { min, max } = charData.emotion_from_messages;
         emotionSource = min === max ? ` (msg ${min})` : ` (msgs ${min}-${max})`;
     }
@@ -135,6 +135,7 @@ export function buildCharacterStateData(name, charData) {
         intensity,
         intensityPercent: intensity * 10,
         knownCount,
+        manual: charData.manual,
     };
 }
 

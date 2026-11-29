@@ -44,7 +44,15 @@ export async function getSchemas() {
         retrieval_hits: z.number().optional(),
         archived: z.boolean().optional(),
         temporal_anchor: z.string().nullable().optional(),
+        location: z.string().nullable().optional(),
         is_transient: z.boolean().optional(),
+        characters_involved: z.array(z.string()).optional(),
+        tags: z.array(z.string()).optional(),
+        is_secret: z.boolean().optional(),
+        emotional_impact: z.record(z.string(), z.string()).optional(),
+        relationship_impact: z.record(z.string(), z.string()).optional(),
+        created_at: z.number().optional(),
+        sequence: z.number().optional(),
     });
 
     // --- Graph Schemas ---
@@ -171,6 +179,13 @@ export async function getSchemas() {
         firstSeen: z.number().optional(),
         lastSeen: z.number().optional(),
         mentionCount: z.number().optional(),
+        name: z.string().optional(),
+        current_emotion: z.string().optional(),
+        emotion_intensity: z.number().optional(),
+        emotion_from_messages: z.object({ min: z.number(), max: z.number() }).optional(),
+        last_updated: z.number().optional(),
+        known_events: z.array(z.string()).optional(),
+        manual: z.boolean().optional(),
     });
 
     const ReflectionStateSchema = z.object({
@@ -181,12 +196,14 @@ export async function getSchemas() {
     const GlobalWorldStateSchema = z.object({
         summary: z.string(),
         last_updated: z.number(),
+        manual: z.boolean().optional(),
     });
 
     const OpenVaultDataSchema = z.object({
         schema_version: z.number(),
         memories: z.array(MemorySchema).optional(),
         characters: z.record(z.string(), CharacterDataSchema).optional(),
+        character_states: z.record(z.string(), CharacterDataSchema).optional(),
         processed_messages: z.array(z.string()).optional(),
         graph: GraphDataSchema.optional(),
         reflection_state: ReflectionStateSchema.optional(),
@@ -366,6 +383,14 @@ export async function getSchemas() {
         is_secret: z.boolean().optional(),
         temporal_anchor: z.string().nullable().optional(),
         is_transient: z.boolean().optional(),
+        location: z.string().nullable().optional(),
+        type: MemorySchema.shape.type,
+        level: z.number().int().min(0).nullable().optional(),
+        characters_involved: z.array(z.string()).optional(),
+        witnesses: z.array(z.string()).optional(),
+        archived: z.boolean().optional(),
+        emotional_impact: z.record(z.string(), z.string()).optional(),
+        relationship_impact: z.record(z.string(), z.string()).optional(),
     });
 
     // Character names pair for prompt building
@@ -379,6 +404,7 @@ export async function getSchemas() {
         memories: z.array(MemorySchema).optional(),
         charDesc: z.string().optional(),
         personaDesc: z.string().optional(),
+        knownCharacters: z.string().optional(),
     });
 
     // Base prompt builder parameters

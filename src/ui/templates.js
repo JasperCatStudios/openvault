@@ -150,6 +150,21 @@ function buildImportanceOptions(current) {
 /**
  * Build edit form fields
  */
+function memoryTextField(label, field, value) {
+    return `<label class="openvault-edit-row">${label}
+        <input type="text" class="text_pole" data-field="${field}" value="${escapeHtml(value || '')}">
+    </label>`;
+}
+
+function memoryImpactField(label, field, impacts = {}) {
+    const value = Object.entries(impacts)
+        .map(([name, impact]) => `${name}: ${impact}`)
+        .join('\n');
+    return `<label class="openvault-edit-row">${label} (one Name: impact per line)
+        <textarea class="text_pole" rows="3" data-field="${field}">${escapeHtml(value)}</textarea>
+    </label>`;
+}
+
 function buildEditFields(memory) {
     const importance = memory.importance || 3;
 
@@ -164,6 +179,34 @@ function buildEditFields(memory) {
             <label>Time Anchor</label>
             <input type="text" class="text_pole" data-field="temporal_anchor" value="${escapeHtml(memory.temporal_anchor || '')}" placeholder="e.g. Friday 3:00 PM">
         </div>
+        ${memoryTextField('Location', 'location', memory.location)}
+        ${memoryTextField('Characters involved (comma separated)', 'characters_involved', memory.characters_involved?.join(', '))}
+        ${memoryTextField('Witnesses (comma separated)', 'witnesses', memory.witnesses?.join(', '))}
+        <details class="openvault-details">
+            <summary>More memory fields</summary>
+            <label class="openvault-edit-row">Type
+                <select class="text_pole" data-field="type">
+                    ${Object.entries({ event: 'Event', reflection: 'Reflection', global_synthesis: 'Global synthesis' })
+                        .map(
+                            ([type, label]) =>
+                                `<option value="${type}" ${(memory.type || 'event') === type ? 'selected' : ''}>${label}</option>`
+                        )
+                        .join('')}
+                </select>
+            </label>
+            <label class="openvault-edit-row">Reflection level
+                <input type="number" class="text_pole" min="0" step="1" data-field="level" value="${escapeHtml(String(memory.level ?? ''))}">
+            </label>
+            ${memoryTextField('Tags (comma separated)', 'tags', memory.tags?.join(', '))}
+            ${memoryImpactField('Emotional impact', 'emotional_impact', memory.emotional_impact)}
+            ${memoryImpactField('Relationship impact', 'relationship_impact', memory.relationship_impact)}
+            <label class="checkbox_label">
+                <input type="checkbox" data-field="is_secret" ${memory.is_secret ? 'checked' : ''}> Secret
+            </label>
+            <label class="checkbox_label">
+                <input type="checkbox" data-field="archived" ${memory.archived ? 'checked' : ''}> Archived
+            </label>
+        </details>
         <div class="openvault-edit-row">
             <label class="checkbox_label">
                 <input type="checkbox" data-field="is_transient" ${memory.is_transient ? 'checked' : ''}>
@@ -194,14 +237,14 @@ function buildEditActions(id) {
  * Render edit mode template for a memory
  */
 export function renderMemoryEdit(memory) {
-    const id = escapeHtml(memory.id);
+    const id = escapeHtml(memory.id ?? '');
 
     return `
         <div class="${CLASSES.MEMORY_CARD}" data-id="${id}">
             <div class="openvault-edit-form">
-                <textarea class="openvault-edit-textarea" data-field="summary">${escapeHtml(memory.summary || '')}</textarea>
+                <label>Summary<textarea class="openvault-edit-textarea" data-field="summary" rows="4">${escapeHtml(memory.summary || '')}</textarea></label>
                 ${buildEditFields(memory)}
-                ${buildEditActions(memory.id)}
+                ${buildEditActions(memory.id ?? '')}
             </div>
         </div>
     `;
@@ -216,7 +259,7 @@ export function renderMemoryEdit(memory) {
  */
 export function renderCharacterState(charData) {
     return `
-        <div class="openvault-character-item">
+        <div class="openvault-character-item" data-id="${escapeHtml(charData.name)}">
             <div class="openvault-character-name">${escapeHtml(charData.name)}</div>
             <div class="openvault-emotion">
                 <span class="openvault-emotion-label">${escapeHtml(charData.emotion)}${charData.emotionSource || ''}</span>
@@ -225,6 +268,8 @@ export function renderCharacterState(charData) {
                 </div>
             </div>
             <div class="openvault-memory-witnesses">Known events: ${charData.knownCount}</div>
+            ${charData.manual ? '<small>Manual correction</small>' : ''}
+            <button class="menu_button openvault-edit-state" data-id="${escapeHtml(charData.name)}" type="button">Edit</button>
         </div>
     `;
 }
@@ -264,6 +309,8 @@ export function renderWorldStateCard(worldState) {
             <div class="openvault-world-state-content">
                 <p>${escapeHtml(worldState.summary || 'No summary')}</p>
                 <small class="openvault-world-state-timestamp">Last updated: ${escapeHtml(lastUpdated)}</small>
+                ${worldState.manual ? '<small>Manual correction</small>' : ''}
+                <button class="menu_button openvault-edit-state" data-id="world" type="button">Edit</button>
             </div>
         </div>
     `;
@@ -440,4 +487,28 @@ export function renderEntityMergePicker(sourceKey, sourceNode, graphNodes) {
       </div>
     </div>
   `;
+}
+
+/**
+ * Render a state correction editor.
+ * @param {string} id - Character key or world card ID
+ * @param {Object} state - State to edit
+ * @param {boolean} world - Edit the world summary instead of a character
+ * @returns {string} HTML editor
+ */
+export function renderStateEdit(id, state, world) {
+    const fields = world
+        ? `<label>World summary<textarea class="openvault-edit-textarea" data-field="summary" rows="6">${escapeHtml(state.summary)}</textarea></label>`
+        : `${memoryTextField('Current emotion', 'emotion', state.current_emotion || 'neutral')}
+            <label class="openvault-edit-row">Intensity (0 to 10)
+                <input type="number" class="text_pole" data-field="intensity" min="0" max="10" step="1" value="${escapeHtml(String(state.emotion_intensity ?? 5))}">
+            </label>`;
+    return `<div class="openvault-edit-form">
+        ${fields}
+        <label class="checkbox_label">
+            <input type="checkbox" data-field="automatic">
+            Allow automatic updates after saving
+        </label>
+        ${buildEditActions(id)}
+    </div>`;
 }

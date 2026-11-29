@@ -267,7 +267,7 @@ describe('v5 migration - convert reflection toggles to position -2', () => {
         const result = runSchemaMigrations(data, []);
 
         expect(result).toBe(true);
-        expect(data.schema_version).toBe(8);
+        expect(data.schema_version).toBe(CURRENT_SCHEMA_VERSION);
         expect(data.settings.injection.reflections.position).toBe(-2);
     });
 
@@ -333,7 +333,7 @@ describe('v5 migration - convert reflection toggles to position -2', () => {
         const result = runSchemaMigrations(data, []);
 
         expect(result).toBe(false);
-        expect(data.schema_version).toBe(8);
+        expect(data.schema_version).toBe(CURRENT_SCHEMA_VERSION);
     });
 
     it('is idempotent - running twice produces the same result', () => {

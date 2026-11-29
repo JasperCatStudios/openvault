@@ -35,6 +35,7 @@ import {
     findCrossScriptCharacterKeys,
     mergeOrInsertEntity,
     normalizeKey,
+    resolveKey,
     upsertRelationship,
 } from '../graph/graph.js';
 import { generateWorldState, selectTopEntities } from '../graph/world-state.js';
@@ -68,6 +69,7 @@ import { isExtensionEnabled, safeSetExtensionPrompt, yieldToMain } from '../util
 import { jaccardSimilarity, sliceToTokenBudget, sortMemoriesBySequence } from '../utils/text.js';
 import { countTokens } from '../utils/tokens.js';
 import { resolveCharacterName, transliterateCyrToLat } from '../utils/transliterate.js';
+import { resolveWorldKitCharacter, worldKitCharacters, worldKitIdentityPrompt } from '../worldkit-identities.js';
 import { extractSceneState, resolveLedgerForBatch } from './scene-state.js';
 import {
     getBackfillMessageIds,
@@ -236,6 +238,7 @@ export async function executeEmergencyCut(options = {}) {
  */
 export async function canonicalizeEventCharNames(events, contextNames, graphNodes) {
     // Build canonical name registry: context names + all PERSON graph node names
+    const roster = worldKitCharacters();
     const canonicalNames = [...contextNames];
     for (const [, node] of Object.entries(graphNodes || {})) {
         if (node.type === ENTITY_TYPES.PERSON && !canonicalNames.includes(node.name)) {
@@ -243,9 +246,13 @@ export async function canonicalizeEventCharNames(events, contextNames, graphNode
         }
     }
 
-    if (canonicalNames.length === 0) return;
+    if (canonicalNames.length === 0 && roster.length === 0) return;
 
     async function resolve(name) {
+        const identity = resolveWorldKitCharacter(name, roster);
+        if (identity) return identity.name;
+        const resolved = graphNodes?.[resolveKey({ nodes: graphNodes }, name, false)];
+        if (resolved?.type === ENTITY_TYPES.PERSON) return resolved.name;
         const match = await resolveCharacterName(name, canonicalNames);
         return match || name;
     }
@@ -260,11 +267,14 @@ export async function canonicalizeEventCharNames(events, contextNames, graphNode
             event.witnesses = [...new Set(resolved)];
         }
         if (event.emotional_impact) {
-            const newImpact = {};
-            for (const [charName, emotion] of Object.entries(event.emotional_impact)) {
-                newImpact[await resolve(charName)] = emotion;
-            }
-            event.emotional_impact = newImpact;
+            event.emotional_impact = Object.fromEntries(
+                await Promise.all(
+                    Object.entries(event.emotional_impact).map(async ([name, emotion]) => [
+                        await resolve(name),
+                        emotion,
+                    ])
+                )
+            );
         }
     }
 }
@@ -326,8 +336,11 @@ export async function updateCharacterStatesFromEvents(events, data, validCharNam
                         current_emotion: 'neutral',
                         emotion_intensity: 5,
                         known_events: [],
+                        manual: false,
                     };
                 }
+
+                if (data[CHARACTERS_KEY][charName].manual) continue;
 
                 // Update emotion and track which messages it's from
                 data[CHARACTERS_KEY][charName].current_emotion = emotion;
@@ -352,6 +365,7 @@ export async function updateCharacterStatesFromEvents(events, data, validCharNam
                     current_emotion: 'neutral',
                     emotion_intensity: 5,
                     known_events: [],
+                    manual: false,
                 };
             }
             if (!data[CHARACTERS_KEY][witness].known_events.includes(event.id)) {
@@ -396,7 +410,7 @@ export async function cleanupCharacterStates(data, validCharNames = []) {
         const lower = charName.toLowerCase();
         const isValid =
             validSet.has(lower) || (CYRILLIC_RE.test(lower) && validSet.has(await transliterateCyrToLat(lower)));
-        if (!isValid) {
+        if (!isValid && !data[CHARACTERS_KEY][charName]?.manual) {
             removedEntries.push(charName);
             delete data[CHARACTERS_KEY][charName];
         }
@@ -674,6 +688,8 @@ async function synthesizeWorldState(data, settings, characterName, userName) {
             return;
         }
 
+        if (data.global_world_state?.manual) return;
+
         logDebug(`[Extraction] World state synthesis running: position=${worldPosition}`);
 
         const nodes = data.graph?.nodes || {};
@@ -705,7 +721,8 @@ async function synthesizeWorldState(data, settings, characterName, userName) {
         const prefill = resolveExtractionPrefill(settings);
         const result = await generateWorldState(entities, edges, preamble, outputLanguage, prefill);
 
-        data.global_world_state = result;
+        if (data.global_world_state?.manual) return;
+        data.global_world_state = { ...result, manual: false };
         logDebug(`World state synthesis: complete (${entities.length} entities)`);
     } catch (error) {
         logError('World state synthesis error', error);
@@ -718,6 +735,7 @@ async function synthesizeWorldState(data, settings, characterName, userName) {
  * @param {string} contextParams.messagesText
  * @param {{char: string, user: string}} contextParams.names - Character names
  * @param {string} contextParams.charDesc
+ * @param {string} contextParams.knownCharacters - WorldKit identities relevant to this batch
  * @param {string} contextParams.personaDesc
  * @param {string} contextParams.preamble
  * @param {string} contextParams.prefill
@@ -736,6 +754,7 @@ async function fetchEventsFromLLM(contextParams, existingMemories, abortSignal, 
             memories: existingMemories,
             charDesc: contextParams.charDesc,
             personaDesc: contextParams.personaDesc,
+            knownCharacters: contextParams.knownCharacters,
         },
         preamble: contextParams.preamble,
         prefill: contextParams.prefill,
@@ -759,6 +778,7 @@ async function fetchEventsFromLLM(contextParams, existingMemories, abortSignal, 
  * @param {string} contextParams.messagesText
  * @param {{char: string, user: string}} contextParams.names - Character names
  * @param {string} contextParams.charDesc
+ * @param {string} contextParams.knownCharacters - WorldKit identities relevant to this batch
  * @param {string} contextParams.personaDesc
  * @param {string} contextParams.preamble
  * @param {string} contextParams.prefill
@@ -777,6 +797,7 @@ async function fetchGraphFromLLM(contextParams, formattedEvents, abortSignal, tr
             context: {
                 charDesc: contextParams.charDesc,
                 personaDesc: contextParams.personaDesc,
+                knownCharacters: contextParams.knownCharacters,
             },
             preamble: contextParams.preamble,
             prefill: contextParams.prefill,
@@ -1006,6 +1027,7 @@ export async function extractMemories(messageIds = null, targetChatId = null, op
             names: { char: characterName, user: userName },
             charDesc: characterDescription,
             personaDesc: personaDescription,
+            knownCharacters: worldKitIdentityPrompt(messagesText),
             preamble: resolveExtractionPreamble(settings),
             prefill: resolveExtractionPrefill(settings),
             outputLanguage: resolveOutputLanguage(settings),
@@ -1097,7 +1119,11 @@ export async function extractMemories(messageIds = null, targetChatId = null, op
             // Canonicalize cross-script character names before downstream consumption
             await canonicalizeEventCharNames(events, [characterName, userName], data.graph?.nodes);
             addMemories(events, data);
-            await updateCharacterStatesFromEvents(events, data, [characterName, userName]);
+            const roster = worldKitCharacters();
+            const knownCharacters = [...new Set(events.flatMap((event) => event.witnesses || []))].filter((name) =>
+                resolveWorldKitCharacter(name, roster)
+            );
+            await updateCharacterStatesFromEvents(events, data, [characterName, userName, ...knownCharacters]);
         }
 
         // Mark processed AFTER events are committed to memories

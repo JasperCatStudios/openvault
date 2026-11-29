@@ -40,6 +40,7 @@ export function buildEventExtractionPrompt({
         memories: existingMemories = [],
         charDesc: characterDescription = '',
         personaDesc: personaDescription = '',
+        knownCharacters = '',
     } = context;
 
     const systemPrompt = assembleSystemPrompt({
@@ -50,7 +51,7 @@ export function buildEventExtractionPrompt({
 
     const memoriesSection = formatEstablishedMemories(existingMemories);
     const charactersSection = formatCharacters(safeCharName, safeUserName, characterDescription, personaDescription);
-    const contextParts = [memoriesSection, charactersSection].filter(Boolean).join('\n');
+    const contextParts = [memoriesSection, charactersSection, knownCharacters].filter(Boolean).join('\n');
     const contextSection = contextParts ? `<context>\n${contextParts}\n</context>\n` : '';
 
     const extractionContextSection =

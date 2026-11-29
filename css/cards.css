@@ -189,6 +189,7 @@
     flex-wrap: wrap;
 }
 
+label.openvault-edit-row,
 .openvault-edit-row label {
     display: flex;
     flex-direction: column;
@@ -197,6 +198,17 @@
     min-width: 120px;
     font-size: 0.85em;
     color: var(--SmartThemeEmColor, #888);
+}
+
+.openvault-edit-form :is(input.text_pole, textarea, select) {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.openvault-edit-form > label:not(.checkbox_label) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .openvault-edit-row select {

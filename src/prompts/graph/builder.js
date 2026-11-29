@@ -37,7 +37,7 @@ export function buildGraphExtractionPrompt({
     const { char: characterName, user: userName } = names;
     const safeCharName = characterName || 'Character';
     const safeUserName = userName || 'User';
-    const { charDesc: characterDescription = '', personaDesc: personaDescription = '' } = context;
+    const { charDesc: characterDescription = '', personaDesc: personaDescription = '', knownCharacters = '' } = context;
 
     const systemPrompt = assembleSystemPrompt({
         role: GRAPH_ROLE,
@@ -46,7 +46,8 @@ export function buildGraphExtractionPrompt({
     });
 
     const charactersSection = formatCharacters(safeCharName, safeUserName, characterDescription, personaDescription);
-    const contextSection = charactersSection ? `<context>\n${charactersSection}\n</context>\n` : '';
+    const contextParts = [charactersSection, knownCharacters].filter(Boolean).join('\n');
+    const contextSection = contextParts ? `<context>\n${contextParts}\n</context>\n` : '';
     const eventsSection =
         extractedEvents.length > 0 ? `<extracted_events>\n${extractedEvents.join('\n')}\n</extracted_events>\n` : '';
 

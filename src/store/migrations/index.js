@@ -5,8 +5,9 @@ import { migrateToV5 } from './v5.js';
 import { migrateToV6 } from './v6.js';
 import { migrateToV7 } from './v7.js';
 import { migrateToV8 } from './v8.js';
+import { migrateToV9 } from './v9.js';
 
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
 
 const MIGRATIONS = [
     { version: 2, run: migrateToV2 },
@@ -16,6 +17,7 @@ const MIGRATIONS = [
     { version: 6, run: migrateToV6 },
     { version: 7, run: migrateToV7 },
     { version: 8, run: migrateToV8 },
+    { version: 9, run: migrateToV9 },
 ];
 
 /**

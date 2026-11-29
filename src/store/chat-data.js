@@ -11,6 +11,7 @@ import {
 import { getDeps } from '../deps.js';
 import { createEmptyGraph, normalizeKey } from '../graph/graph.js';
 import { record } from '../perf/store.js';
+import { tokenize } from '../retrieval/math.js';
 import { showToast } from '../utils/dom.js';
 import { deleteEmbedding } from '../utils/embedding-codec.js';
 import { logDebug, logError, logWarn } from '../utils/logging.js';
@@ -89,6 +90,7 @@ export async function saveOpenVaultData(expectedChatId = null) {
 
     try {
         await yieldToMain(); // Yield before ST's heavy synchronous save
+        if (expectedChatId !== null && getCurrentChatId() !== expectedChatId) return false;
         await getDeps().saveChatConditional();
         await yieldToMain(); // Yield after the thread-blocking operation
         record('chat_save', performance.now() - t0);
@@ -114,9 +116,11 @@ export function generateId() {
  * Update a memory by ID.
  * @param {string} id - Memory ID to update
  * @param {MemoryUpdate} updates - Fields to update
+ * @param {string|null} [chatId] - Chat where the editor opened
  * @returns {Promise<{success: boolean}>} Result with success flag
  */
-export async function updateMemory(id, updates) {
+export async function updateMemory(id, updates, chatId = getCurrentChatId()) {
+    if (chatId && getCurrentChatId() !== chatId) return { success: false };
     const data = getOpenVaultData();
     if (!data) {
         showToast('warning', 'No chat loaded');
@@ -132,22 +136,111 @@ export async function updateMemory(id, updates) {
     // Track if summary changed (requires re-embedding)
     const summaryChanged = updates.summary !== undefined && updates.summary !== memory.summary;
 
-    // Apply allowed updates
-    const allowedFields = ['summary', 'importance', 'tags', 'is_secret', 'temporal_anchor', 'is_transient'];
-    for (const field of allowedFields) {
-        if (updates[field] !== undefined) {
-            memory[field] = updates[field];
-        }
-    }
+    const tokens = summaryChanged ? await tokenize(updates.summary) : null;
+    if (chatId && getCurrentChatId() !== chatId) return { success: false };
+    if (!data[MEMORIES_KEY]?.includes(memory)) return { success: false };
 
-    // If summary changed, invalidate embedding
-    if (summaryChanged) {
+    /** @type {(keyof MemoryUpdate)[]} */
+    const allowedFields = [
+        'summary',
+        'importance',
+        'tags',
+        'is_secret',
+        'temporal_anchor',
+        'is_transient',
+        'location',
+        'type',
+        'characters_involved',
+        'witnesses',
+        'archived',
+        'emotional_impact',
+        'relationship_impact',
+    ];
+    Object.assign(
+        memory,
+        Object.fromEntries(
+            allowedFields.filter((field) => updates[field] !== undefined).map((field) => [field, updates[field]])
+        )
+    );
+
+    if (updates.level === null) delete memory.level;
+    else if (updates.level !== undefined) memory.level = updates.level;
+
+    if (tokens) {
+        memory.tokens = tokens;
         deleteEmbedding(memory);
     }
+    if (summaryChanged || updates.archived !== undefined) Reflect.deleteProperty(data, 'idf_cache');
+    if (updates.witnesses !== undefined) syncMemoryWitnesses(data, memory);
 
-    await getDeps().saveChatConditional();
+    if (!(await saveOpenVaultData(chatId))) return { success: false };
     logDebug(`Updated memory ${id}${summaryChanged ? ' (embedding invalidated)' : ''}`);
     return { success: true };
+}
+
+/**
+ * Keep the per-character known-event index consistent with an edited witness list.
+ * @param {OpenVaultData} data - Current chat data
+ * @param {Memory} memory - Memory with its new witness list
+ */
+function syncMemoryWitnesses(data, memory) {
+    const characters = (data[CHARACTERS_KEY] ??= {});
+    const witnesses = new Map((memory.witnesses || []).map((name) => [name.toLowerCase(), name]));
+    for (const [name, state] of Object.entries(characters)) {
+        const known = (state.known_events || []).filter((id) => id !== memory.id);
+        if (witnesses.delete(name.toLowerCase())) known.push(memory.id);
+        state.known_events = known;
+    }
+    for (const name of witnesses.values()) {
+        Object.defineProperty(characters, name, {
+            value: { name, current_emotion: 'neutral', emotion_intensity: 5, known_events: [memory.id], manual: false },
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    }
+}
+
+/**
+ * Create a memory in the current chat without extracting it from a message.
+ * @param {MemoryUpdate} fields - Editable memory fields
+ * @param {string} chatId - Chat where the editor opened
+ * @returns {Promise<{success: boolean, id?: string}>} Save result
+ */
+export async function createMemory(fields, chatId) {
+    const summary = fields.summary?.trim();
+    if (!chatId || getCurrentChatId() !== chatId || !summary) return { success: false };
+    const tokens = await tokenize(summary);
+    if (getCurrentChatId() !== chatId) return { success: false };
+    const data = getOpenVaultData();
+    if (!data) return { success: false };
+    const time = getDeps().Date.now();
+    const sequence = (data[MEMORIES_KEY] || []).reduce(
+        (max, memory) => Math.max(max, (memory.sequence ?? -1) + 1),
+        (getDeps().getContext().chat?.length || 0) * 1000
+    );
+    const memory = {
+        ...fields,
+        level: fields.level ?? undefined,
+        id: generateId(),
+        summary,
+        type: fields.type ?? 'event',
+        importance: fields.importance ?? 3,
+        tokens,
+        created_at: time,
+        timestamp: time,
+        sequence,
+        message_id: -1,
+        message_ids: [],
+        message_fingerprints: [],
+    };
+    addMemories([memory], data);
+    syncMemoryWitnesses(data, memory);
+    Reflect.deleteProperty(data, 'idf_cache');
+    if (await saveOpenVaultData(chatId)) return { success: true, id: memory.id };
+    data[MEMORIES_KEY] = data[MEMORIES_KEY].filter((item) => item !== memory);
+    syncMemoryWitnesses(data, { ...memory, witnesses: [] });
+    return { success: false };
 }
 
 /**
@@ -196,6 +289,58 @@ export async function deleteMemoriesByType(type) {
     }
 
     return deletedCount;
+}
+
+/**
+ * Edit the world summary and set whether synthesis can replace it.
+ * @param {string} chatId - Chat where the editor opened
+ * @param {string} summary - Corrected summary
+ * @param {boolean} manual - Keep the correction until automatic updates are enabled
+ * @returns {Promise<boolean>} Whether the correction was saved
+ */
+export async function editWorldState(chatId, summary, manual) {
+    if (!chatId || getCurrentChatId() !== chatId || !summary.trim()) return false;
+    const data = getOpenVaultData();
+    const previous = data?.global_world_state;
+    if (!previous) return false;
+    const updated = { ...previous, summary: summary.trim(), last_updated: getDeps().Date.now(), manual };
+    data.global_world_state = updated;
+    if (await saveOpenVaultData(chatId)) return true;
+    if (data.global_world_state === updated) data.global_world_state = previous;
+    return false;
+}
+
+/**
+ * Edit one character's current emotion without changing their event knowledge.
+ * @param {string} chatId - Chat where the editor opened
+ * @param {string} name - Stored character key
+ * @param {string} emotion - Corrected emotion
+ * @param {number} intensity - Intensity from 0 to 10
+ * @param {boolean} manual - Keep the correction until automatic updates are enabled
+ * @returns {Promise<boolean>} Whether the correction was saved
+ */
+export async function editCharacterState(chatId, name, emotion, intensity, manual) {
+    if (!chatId || getCurrentChatId() !== chatId || !emotion.trim()) return false;
+    if (!Number.isInteger(intensity) || intensity < 0 || intensity > 10) return false;
+    const characters = getOpenVaultData()?.[CHARACTERS_KEY];
+    if (!characters || !Object.hasOwn(characters, name)) return false;
+    const previous = characters[name];
+    const updated = {
+        ...previous,
+        current_emotion: emotion.trim(),
+        emotion_intensity: intensity,
+        last_updated: getDeps().Date.now(),
+        manual,
+    };
+    delete updated.emotion_from_messages;
+    characters[name] = updated;
+    if (await saveOpenVaultData(chatId)) return true;
+    if (characters[name] === updated) {
+        // Witnesses can still be added while the save is pending.
+        previous.known_events = updated.known_events;
+        characters[name] = previous;
+    }
+    return false;
 }
 
 /**

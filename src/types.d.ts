@@ -18,7 +18,19 @@ export type Memory = {
     retrieval_hits?: number | undefined;
     archived?: boolean | undefined;
     temporal_anchor?: (string | null) | undefined;
+    location?: (string | null) | undefined;
     is_transient?: boolean | undefined;
+    characters_involved?: string[] | undefined;
+    tags?: string[] | undefined;
+    is_secret?: boolean | undefined;
+    emotional_impact?: {
+        [key: string]: string;
+    } | undefined;
+    relationship_impact?: {
+        [key: string]: string;
+    } | undefined;
+    created_at?: number | undefined;
+    sequence?: number | undefined;
 };
 
 export type GraphNode = {
@@ -104,7 +116,19 @@ export type ScoredMemory = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     };
     score: number;
     breakdown: {
@@ -181,6 +205,16 @@ export type CharacterData = {
     firstSeen?: number | undefined;
     lastSeen?: number | undefined;
     mentionCount?: number | undefined;
+    name?: string | undefined;
+    current_emotion?: string | undefined;
+    emotion_intensity?: number | undefined;
+    emotion_from_messages?: {
+        min: number;
+        max: number;
+    } | undefined;
+    last_updated?: number | undefined;
+    known_events?: string[] | undefined;
+    manual?: boolean | undefined;
 };
 
 export type ReflectionState = {
@@ -191,6 +225,7 @@ export type ReflectionState = {
 export type GlobalWorldState = {
     summary: string;
     last_updated: number;
+    manual?: boolean | undefined;
 };
 
 export type OpenVaultData = {
@@ -212,13 +247,52 @@ export type OpenVaultData = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     }[] | undefined;
     characters?: {
         [key: string]: {
             firstSeen?: number | undefined;
             lastSeen?: number | undefined;
             mentionCount?: number | undefined;
+            name?: string | undefined;
+            current_emotion?: string | undefined;
+            emotion_intensity?: number | undefined;
+            emotion_from_messages?: {
+                min: number;
+                max: number;
+            } | undefined;
+            last_updated?: number | undefined;
+            known_events?: string[] | undefined;
+            manual?: boolean | undefined;
+        };
+    } | undefined;
+    character_states?: {
+        [key: string]: {
+            firstSeen?: number | undefined;
+            lastSeen?: number | undefined;
+            mentionCount?: number | undefined;
+            name?: string | undefined;
+            current_emotion?: string | undefined;
+            emotion_intensity?: number | undefined;
+            emotion_from_messages?: {
+                min: number;
+                max: number;
+            } | undefined;
+            last_updated?: number | undefined;
+            known_events?: string[] | undefined;
+            manual?: boolean | undefined;
         };
     } | undefined;
     processed_messages?: string[] | undefined;
@@ -258,6 +332,7 @@ export type OpenVaultData = {
     global_world_state?: {
         summary: string;
         last_updated: number;
+        manual?: boolean | undefined;
     } | undefined;
     embedding_model_id?: string | undefined;
     scene_states?: {
@@ -368,7 +443,19 @@ export type GenerateReflectionsResult = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     }[];
 };
 
@@ -468,7 +555,19 @@ export type RetrievalContext = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     }[] | undefined;
     idfCache?: {
         memoryCount: number;
@@ -505,6 +604,18 @@ export type MemoryUpdate = {
     is_secret?: boolean | undefined;
     temporal_anchor?: (string | null) | undefined;
     is_transient?: boolean | undefined;
+    location?: (string | null) | undefined;
+    type?: ("event" | "reflection" | "global_synthesis") | undefined;
+    level?: (number | null) | undefined;
+    characters_involved?: string[] | undefined;
+    witnesses?: string[] | undefined;
+    archived?: boolean | undefined;
+    emotional_impact?: {
+        [key: string]: string;
+    } | undefined;
+    relationship_impact?: {
+        [key: string]: string;
+    } | undefined;
 };
 
 export type CharacterNames = {
@@ -530,10 +641,23 @@ export type PromptContext = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     }[] | undefined;
     charDesc?: string | undefined;
     personaDesc?: string | undefined;
+    knownCharacters?: string | undefined;
 };
 
 export type BasePromptParams = {
@@ -560,10 +684,23 @@ export type BasePromptParams = {
             retrieval_hits?: number | undefined;
             archived?: boolean | undefined;
             temporal_anchor?: (string | null) | undefined;
+            location?: (string | null) | undefined;
             is_transient?: boolean | undefined;
+            characters_involved?: string[] | undefined;
+            tags?: string[] | undefined;
+            is_secret?: boolean | undefined;
+            emotional_impact?: {
+                [key: string]: string;
+            } | undefined;
+            relationship_impact?: {
+                [key: string]: string;
+            } | undefined;
+            created_at?: number | undefined;
+            sequence?: number | undefined;
         }[] | undefined;
         charDesc?: string | undefined;
         personaDesc?: string | undefined;
+        knownCharacters?: string | undefined;
     } | undefined;
     preamble: string;
     prefill: string;
@@ -594,10 +731,23 @@ export type GraphPromptParams = {
             retrieval_hits?: number | undefined;
             archived?: boolean | undefined;
             temporal_anchor?: (string | null) | undefined;
+            location?: (string | null) | undefined;
             is_transient?: boolean | undefined;
+            characters_involved?: string[] | undefined;
+            tags?: string[] | undefined;
+            is_secret?: boolean | undefined;
+            emotional_impact?: {
+                [key: string]: string;
+            } | undefined;
+            relationship_impact?: {
+                [key: string]: string;
+            } | undefined;
+            created_at?: number | undefined;
+            sequence?: number | undefined;
         }[] | undefined;
         charDesc?: string | undefined;
         personaDesc?: string | undefined;
+        knownCharacters?: string | undefined;
     } | undefined;
     preamble: string;
     prefill: string;
@@ -639,7 +789,19 @@ export type ReflectionPromptParams = {
         retrieval_hits?: number | undefined;
         archived?: boolean | undefined;
         temporal_anchor?: (string | null) | undefined;
+        location?: (string | null) | undefined;
         is_transient?: boolean | undefined;
+        characters_involved?: string[] | undefined;
+        tags?: string[] | undefined;
+        is_secret?: boolean | undefined;
+        emotional_impact?: {
+            [key: string]: string;
+        } | undefined;
+        relationship_impact?: {
+            [key: string]: string;
+        } | undefined;
+        created_at?: number | undefined;
+        sequence?: number | undefined;
     }[];
     preamble: string;
     prefill: string;

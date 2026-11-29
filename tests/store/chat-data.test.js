@@ -16,6 +16,7 @@ import {
     updateEntity,
     updateMemory,
 } from '../../src/store/chat-data.js';
+import { CURRENT_SCHEMA_VERSION } from '../../src/store/migrations/index.js';
 import * as stHelpers from '../../src/utils/st-helpers.js';
 import { buildMockGraphNode } from '../factories.js';
 
@@ -45,7 +46,7 @@ describe('store/chat-data', () => {
     describe('getOpenVaultData', () => {
         it('creates complete schema for new chats', () => {
             const data = getOpenVaultData();
-            expect(data.schema_version).toBe(8);
+            expect(data.schema_version).toBe(CURRENT_SCHEMA_VERSION);
             expect(data.memories).toEqual([]);
             expect(data.character_states).toEqual({});
             expect(data.graph).toBeDefined();
@@ -59,7 +60,7 @@ describe('store/chat-data', () => {
         it('creates empty data structure if none exists', () => {
             const data = getOpenVaultData();
             expect(data).toEqual({
-                schema_version: 8,
+                schema_version: CURRENT_SCHEMA_VERSION,
                 [MEMORIES_KEY]: [],
                 [CHARACTERS_KEY]: {},
                 processed_message_ids: [],

@@ -898,10 +898,12 @@ function bindInjectionSettings() {
             // Revert the dropdown to previous value
             $(this).val(previousPosition);
 
-            // Show confirmation dialog
-            if (confirm('Are you sure you want to disable World Info? This will delete the current world state.')) {
-                // User confirmed - delete world state and set position
-                await deleteWorldState();
+            const manual = getOpenVaultData()?.global_world_state?.manual;
+            const message = manual
+                ? 'Disable World Info? Your manual world summary will be kept.'
+                : 'Disable World Info? This will delete the generated world state.';
+            if (confirm(message)) {
+                if (!manual) await deleteWorldState();
                 await setSetting('injection.world.position', position);
                 updateInjectionUI('world');
             }
